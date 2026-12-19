@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>EVALUACIÓN DIAGNÓSTICA - RAZONAMIENTO NUMÉRICO</title>
+    
+    <!-- KaTeX Render -->
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.css">
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/katex.min.js"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/katex@0.16.8/dist/contrib/auto-render.min.js"></script>
+
+    <!-- Librerías para Descarga e Impresión PDF -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+
+    <link rel="stylesheet" href="index.css">
+    <script defer src="index.js"></script>
+</head>
+<body>
+
+    <!-- Modal de Identificación y Reingreso Seguros -->
+    <div id="fullscreen-overlay" class="overlay-modal">
+        <div class="modal-box">
+            <h1>PLATAFORMA DE EVALUACIÓN ESTANDARIZADA</h1>
+            <p id="modal-instruction">Ingrese sus datos institucionales para comenzar. La prueba consta de 50 preguntas, dura 60 minutos y funciona en modo supervisado (Pantalla Completa Obligatoria).</p>
+            
+            <form id="student-form" onsubmit="event.preventDefault(); initExam();">
+                <div class="form-group">
+                    <label>Nombre y Apellido Completo:</label>
+                    <input type="text" id="student-name" required placeholder="Ej. Carlos Mendoza">
+                </div>
+                <div class="form-group">
+                    <label>Número de Cédula / Identificación:</label>
+                    <input type="text" id="student-id" required placeholder="Ej. 1104523891">
+                </div>
+                <button type="submit" class="btn-start" id="btn-start-submit">Iniciar / Reanudar Evaluación</button>
+            </form>
+        </div>
+    </div>
+
+    <!-- App Principal -->
+    <div id="app-container">
+        <header>
+            <div class="header-title">
+                <h2>RAZONAMIENTO NUMÉRICO Y DESPEJES</h2>
+                <span id="user-display">EVALUACIÓN DE HABILIDADES MATEMÁTICAS</span>
+            </div>
+            <div class="timer-badge" id="timer-display">
+                ⏱️ <span id="timer">60:00</span>
+            </div>
+        </header>
+
+        <div class="dashboard-body" id="exam-screen">
+            <main>
+                <div>
+                    <div id="infraction-banner">
+                        ⚠️ ALERTA DE SEGURIDAD: Intento de copia o salida detectada (<span id="infraction-count">0</span>/3). Al acumular 3 la prueba se auto-enviará.
+                    </div>
+
+                    <div class="question-card">
+                        <div class="question-meta">
+                            <span id="question-number">Pregunta 01 de 50</span>
+                            <span id="question-topic">Tema: Simplificación</span>
+                        </div>
+                        <div class="question-text" id="question-text"></div>
+                        <div class="options-group" id="options-container"></div>
+                    </div>
+                </div>
+
+                <div class="navigation-controls">
+                    <button class="btn-nav" id="btn-prev">Anterior</button>
+                    <button class="btn-nav" id="btn-next">Siguiente</button>
+                </div>
+            </main>
+
+            <aside>
+                <div>
+                    <div class="progress-section">
+                        <div class="progress-label">
+                            <span>Avance de Respuestas</span>
+                            <span id="progress-percent">0%</span>
+                        </div>
+                        <div class="progress-bar-bg">
+                            <div class="progress-bar-fill" id="progress-fill"></div>
+                        </div>
+                    </div>
+
+                    <div class="grid-title">Navegación de Preguntas</div>
+                    <div class="reactive-grid" id="reactive-grid"></div>
+                </div>
+
+                <button class="btn-finish" id="btn-finish-exam">Finalizar Examen</button>
+            </aside>
+        </div>
+
+        <!-- Pantalla de Calificación Final y Reporte -->
+        <div id="results-screen">
+            <div class="results-container" id="report-content">
+                <div class="report-header">
+                    <h1 style="color: var(--primary); margin-bottom: 5px;">Informe Oficial de Evaluación</h1>
+                    <p style="color: var(--text-secondary); font-size: 0.95rem;">Razonamiento Numérico y Despejes Algebraicos (50 Reactivos)</p>
+                    
+                    <div class="student-info-box" style="margin-top: 15px; padding: 12px; background: #ffffff; border: 1px solid var(--border-color); border-radius: 8px;">
+                        <p><strong>Estudiante:</strong> <span id="res-student-name">-</span></p>
+                        <p><strong>Cédula / ID:</strong> <span id="res-student-id">-</span></p>
+                        <p><strong>Fecha de Realización:</strong> <span id="res-date">-</span></p>
+                    </div>
+                </div>
+                
+                <div class="score-cards" style="margin-top: 20px;">
+                    <div class="card-stat">
+                        <h3>Aciertos obtenidos</h3>
+                        <div class="value" id="res-score">0/50</div>
+                    </div>
+                    <div class="card-stat">
+                        <h3>Calificación / 10</h3>
+                        <div class="value" id="res-grade" style="color: var(--accent);">0.00</div>
+                    </div>
+                    <div class="card-stat">
+                        <h3>Rendimiento %</h3>
+                        <div class="value" id="res-accuracy">0%</div>
+                    </div>
+                    <div class="card-stat">
+                        <h3>Infracciones</h3>
+                        <div class="value" style="color: var(--danger);" id="res-infractions">0</div>
+                    </div>
+                </div>
+
+                <!-- Reporte detallado de infracciones (solo visible si hubo intentos de copia) -->
+                <div id="infraction-report-box" class="infraction-report hidden">
+                    <h3>⚠️ Reporte de Intentos de Copia / Seguridad</h3>
+                    <ul id="infraction-log-list"></ul>
+                </div>
+
+                <div class="action-buttons-group">
+                    <button class="btn-download" onclick="downloadPDF()">📄 Descargar Reporte (PDF)</button>
+                    <button class="btn-print" onclick="window.print()">🖨️ Imprimir Reporte</button>
+                    <button class="btn-restart" id="btn-retry" onclick="resetExam()">🔄 Realizar Segundo Intento (1 disponible)</button>
+                </div>
+
+                <!-- Bloque de Acceso con Contraseña para Solucionario -->
+                <div class="review-section" id="review-gate">
+                    <h2 style="margin-bottom: 10px; font-size: 1.15rem; color: var(--primary);">🔒 Retroalimentación y Solucionario Bloqueados</h2>
+                    <p style="color: var(--text-secondary); font-size: 0.92rem; margin-bottom: 16px;">
+                        Para visualizar en qué preguntas falló y revisar el solucionario paso a paso, ingrese la contraseña proporcionada por el docente.
+                    </p>
+                    <div class="unlock-controls">
+                        <input type="password" id="feedback-password" placeholder="Ingrese la contraseña del docente">
+                        <button type="button" class="btn-unlock" onclick="unlockFeedback()">Desbloquear Solucionario</button>
+                    </div>
+                    <p id="password-error" class="error-msg hidden">Contraseña incorrecta. Solicite la clave al docente.</p>
+                </div>
+
+                <!-- Contenedor del Solucionario (oculto hasta poner la clave correcta) -->
+                <div class="review-section hidden" id="review-section-unlocked">
+                    <h2 style="margin-bottom: 20px; font-size: 1.15rem; color: var(--primary);">Retroalimentación y Solucionario Detallado</h2>
+                    <div id="review-list"></div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+</body>
+</html>
