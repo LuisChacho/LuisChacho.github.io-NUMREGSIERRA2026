@@ -1,5 +1,5 @@
-// BANCO DE 50 PREGUNTAS CON OPCIONES MEZCLADAS Y RETROALIMENTACIÓN PASO A PASO
-const questionsData = [
+// BANCO BASE DE 50 PREGUNTAS (SE MEZCLAN PREGUNTAS Y OPCIONES PARA CADA ESTUDIANTE)
+const baseQuestionsData = [
     // Tema 1: Simplificación (3)
     { 
         id: 1, 
@@ -240,7 +240,7 @@ const questionsData = [
         explanation: "Relación: $\\frac{Impresoras \\cdot Horas \\cdot Días}{Folletos} = cte$. <br>$\\frac{10 \\cdot 3 \\cdot 4}{5000} = \\frac{6 \\cdot h \\cdot 8}{8000} \\implies \\frac{120}{5000} = \\frac{48h}{8000} \\implies \\frac{120}{5} = \\frac{48h}{8} \\implies 24 = 6h \\implies h = 4$ horas."
     },
 
-    // Tema 9: Porcentajes y Proporcionalidad (5) - Pregunta 33 reemplazada por una más clara
+    // Tema 9: Porcentajes y Proporcionalidad (5)
     { 
         id: 29, 
         topic: "Porcentajes y Proporcionalidad", 
@@ -429,12 +429,13 @@ const questionsData = [
 const TOTAL_TIME = 60 * 60; // 60 minutos = 3600 segundos
 const MAX_ATTEMPTS = 2;     // 1 intento inicial + 1 intento adicional
 const FEEDBACK_PASSWORD = "CENES2026";
-const STORAGE_KEY = "EVAL_NUMERICA_50Q_STATE_V3";
+const STORAGE_KEY = "EVAL_NUMERICA_50Q_STATE_V4";
 
 let state = {
     user: { name: '', id: '' },
     currentIndex: 0,
     answers: {},
+    questionsOrder: [], // Guarda las 50 preguntas con orden y opciones aleatorias únicas por estudiante
     timeLeft: TOTAL_TIME,
     infractions: 0,
     infractionLog: [],
@@ -448,8 +449,48 @@ let state = {
 let timerInterval = null;
 let audioCtx = null;
 
-// Función para emitir 3 pitidos suaves consecutivos usando Web Audio API
+// Algoritmo Fisher-Yates para mezclar arreglos de forma justa y aleatoria
+function shuffleArray(array) {
+    const arr = array.slice();
+    for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+    }
+    return arr;
+}
+
+// Genera una copia única con preguntas Y opciones mezcladas aleatoriamente
+function generateRandomizedExam() {
+    const shuffledQuestions = shuffleArray(baseQuestionsData);
+    return shuffledQuestions.map(q => {
+        const mappedOptions = q.options.map((text, idx) => ({
+            text,
+            isCorrect: idx === q.correct
+        }));
+        const shuffledOptions = shuffleArray(mappedOptions);
+        const newCorrectIndex = shuffledOptions.findIndex(opt => opt.isCorrect);
+
+        return {
+            id: q.id,
+            topic: q.topic,
+            text: q.text,
+            options: shuffledOptions.map(opt => opt.text),
+            correct: newCorrectIndex,
+            explanation: q.explanation
+        };
+    });
+}
+
+// Alarma sonora de máxima intensidad permitida por el navegador + vibración en móviles
 function playWarningBeeps() {
+    // Vibración fuerte en teléfonos celulares (funciona incluso en silencio/vibrador)
+    try {
+        if (navigator.vibrate) {
+            navigator.vibrate([300, 120, 300, 120, 450]);
+        }
+    } catch (e) {}
+
+    // 3 pitidos fuertes penetrantes (onda sawtooth + volumen máximo 1.0)
     try {
         if (!audioCtx) {
             const AudioContext = window.AudioContext || window.webkitAudioContext;
@@ -461,22 +502,27 @@ function playWarningBeeps() {
         }
 
         const now = audioCtx.currentTime;
+        const frequencies = [980, 1250, 1100];
+
         for (let i = 0; i < 3; i++) {
             const osc = audioCtx.createOscillator();
             const gain = audioCtx.createGain();
+            const start = now + i * 0.38;
 
-            osc.type = 'sine';
-            osc.frequency.setValueAtTime(520, now + i * 0.35);
+            osc.type = 'sawtooth';
+            osc.frequency.setValueAtTime(frequencies[i], start);
+            osc.frequency.linearRampToValueAtTime(frequencies[i] + 220, start + 0.14);
 
-            gain.gain.setValueAtTime(0.001, now + i * 0.35);
-            gain.gain.exponentialRampToValueAtTime(0.12, now + i * 0.35 + 0.04);
-            gain.gain.exponentialRampToValueAtTime(0.001, now + i * 0.35 + 0.22);
+            gain.gain.setValueAtTime(0.001, start);
+            gain.gain.exponentialRampToValueAtTime(1.0, start + 0.02);
+            gain.gain.setValueAtTime(1.0, start + 0.24);
+            gain.gain.exponentialRampToValueAtTime(0.001, start + 0.30);
 
             osc.connect(gain);
             gain.connect(audioCtx.destination);
 
-            osc.start(now + i * 0.35);
-            osc.stop(now + i * 0.35 + 0.24);
+            osc.start(start);
+            osc.stop(start + 0.32);
         }
     } catch (e) {
         console.warn("Audio no disponible:", e);
@@ -527,6 +573,10 @@ function loadState() {
             state = { ...state, ...parsed };
             if (!state.attempt) state.attempt = 1;
             if (!Array.isArray(state.infractionLog)) state.infractionLog = [];
+            if (!Array.isArray(state.questionsOrder) || state.questionsOrder.length !== baseQuestionsData.length) {
+                state.questionsOrder = generateRandomizedExam();
+                saveState();
+            }
             if (state.isFinished) {
                 showResultsScreen();
             }
@@ -567,7 +617,11 @@ function initExam() {
     if (!state.isStarted) {
         state.user.name = nameInput;
         state.user.id = idInput;
+        state.questionsOrder = generateRandomizedExam();
         state.isStarted = true;
+        saveState();
+    } else if (!Array.isArray(state.questionsOrder) || state.questionsOrder.length === 0) {
+        state.questionsOrder = generateRandomizedExam();
         saveState();
     }
 
@@ -661,7 +715,7 @@ function setupSecurity() {
 function registerInfraction(reason) {
     if (state.isFinished) return;
 
-    // Emitir 3 pitidos suaves consecutivos
+    // Emitir alarma fuerte + vibración en móviles
     playWarningBeeps();
 
     state.infractions++;
@@ -710,8 +764,12 @@ function updateTimerUI() {
 }
 
 function renderQuestion() {
-    const q = questionsData[state.currentIndex];
-    document.getElementById('question-number').textContent = `Pregunta ${String(state.currentIndex + 1).padStart(2, '0')} de ${questionsData.length}`;
+    const questions = state.questionsOrder;
+    const q = questions[state.currentIndex];
+    if (!q) return;
+
+    // Siempre enumera secuencialmente desde 01 hasta 50 sin revelar el número original
+    document.getElementById('question-number').textContent = `Pregunta ${String(state.currentIndex + 1).padStart(2, '0')} de ${questions.length}`;
     document.getElementById('question-topic').textContent = `Tema: ${q.topic}`;
     document.getElementById('question-text').innerHTML = q.text;
 
@@ -733,7 +791,7 @@ function renderQuestion() {
     });
 
     document.getElementById('btn-prev').disabled = state.currentIndex === 0;
-    document.getElementById('btn-next').disabled = state.currentIndex === questionsData.length - 1;
+    document.getElementById('btn-next').disabled = state.currentIndex === questions.length - 1;
 
     updateProgress();
     updateGridUI();
@@ -752,7 +810,7 @@ function selectOption(qId, optionIndex) {
 
 function navigate(dir) {
     const newIndex = state.currentIndex + dir;
-    if (newIndex >= 0 && newIndex < questionsData.length) {
+    if (newIndex >= 0 && newIndex < state.questionsOrder.length) {
         state.currentIndex = newIndex;
         saveState();
         renderQuestion();
@@ -768,7 +826,7 @@ function jumpToQuestion(index) {
 function renderGrid() {
     const grid = document.getElementById('reactive-grid');
     grid.innerHTML = '';
-    questionsData.forEach((q, idx) => {
+    state.questionsOrder.forEach((q, idx) => {
         const item = document.createElement('div');
         item.className = 'grid-item';
         item.id = `grid-item-${idx}`;
@@ -779,7 +837,7 @@ function renderGrid() {
 }
 
 function updateGridUI() {
-    questionsData.forEach((q, idx) => {
+    state.questionsOrder.forEach((q, idx) => {
         const item = document.getElementById(`grid-item-${idx}`);
         if (!item) return;
         item.className = 'grid-item';
@@ -790,14 +848,16 @@ function updateGridUI() {
 
 function updateProgress() {
     const answeredCount = Object.keys(state.answers).length;
-    const pct = Math.round((answeredCount / questionsData.length) * 100);
+    const total = state.questionsOrder.length || baseQuestionsData.length;
+    const pct = Math.round((answeredCount / total) * 100);
     document.getElementById('progress-percent').textContent = `${pct}%`;
     document.getElementById('progress-fill').style.width = `${pct}%`;
 }
 
 function confirmFinish() {
     const answeredCount = Object.keys(state.answers).length;
-    const unanswered = questionsData.length - answeredCount;
+    const total = state.questionsOrder.length;
+    const unanswered = total - answeredCount;
     let msg = "¿Está seguro de finalizar y entregar la evaluación?";
     if (unanswered > 0) {
         msg += `\n⚠️ Advertencia: Aún tiene ${unanswered} pregunta(s) sin responder.`;
@@ -826,15 +886,16 @@ function showResultsScreen() {
     document.getElementById('res-date').textContent = state.completedDate || new Date().toLocaleString('es-EC');
 
     let score = 0;
-    questionsData.forEach(q => {
+    const questions = state.questionsOrder;
+    questions.forEach(q => {
         if (state.answers[q.id] === q.correct) score++;
     });
 
-    const finalGrade = ((score / questionsData.length) * 10).toFixed(2);
+    const finalGrade = ((score / questions.length) * 10).toFixed(2);
 
-    document.getElementById('res-score').textContent = `${score}/${questionsData.length}`;
+    document.getElementById('res-score').textContent = `${score}/${questions.length}`;
     document.getElementById('res-grade').textContent = `${finalGrade} / 10`;
-    document.getElementById('res-accuracy').textContent = `${Math.round((score / questionsData.length) * 100)}%`;
+    document.getElementById('res-accuracy').textContent = `${Math.round((score / questions.length) * 100)}%`;
     document.getElementById('res-infractions').textContent = state.infractions;
 
     // Mostrar reporte detallado de infracciones si existieron
@@ -907,7 +968,7 @@ function renderReviewList() {
     reviewList.innerHTML = '';
     const letters = ['A', 'B', 'C', 'D'];
 
-    questionsData.forEach((q, idx) => {
+    state.questionsOrder.forEach((q, idx) => {
         const userAns = state.answers[q.id];
         const isCorrect = userAns === q.correct;
 
@@ -943,17 +1004,18 @@ function renderReviewList() {
     }
 }
 
-// Función para reiniciar el examen (Único Segundo Intento Permitido)
+// Función para reiniciar el examen (Único Segundo Intento Permitido con NUEVO orden aleatorio)
 function resetExam() {
     if (state.attempt >= MAX_ATTEMPTS) {
         alert("Ya ha utilizado su único intento adicional permitido.");
         return;
     }
 
-    if (confirm("¿Desea iniciar su segundo y último intento? Se limpiarán las respuestas anteriores y dispondrá de 60 minutos.")) {
+    if (confirm("¿Desea iniciar su segundo y último intento? Se limpiarán las respuestas anteriores, se generará un nuevo orden aleatorio y dispondrá de 60 minutos.")) {
         state.attempt = 2;
         state.currentIndex = 0;
         state.answers = {};
+        state.questionsOrder = generateRandomizedExam();
         state.timeLeft = TOTAL_TIME;
         state.infractions = 0;
         state.infractionLog = [];
